@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,100..1000&display=swap" rel="stylesheet" />
 
-  <!-- 3. Styles for Home + Excalidraw Font Overrides -->
+  <!-- 3. Styles -->
   <style>
     :root {
       --bg: #f8f9fb;
@@ -40,7 +40,7 @@
       color: var(--text);
     }
 
-    /* Force Google Sans Flex across Excalidraw UI */
+    /* Use Google Sans Flex for Excalidraw UI menus & toolbars */
     .excalidraw,
     .excalidraw .App-menu,
     .excalidraw button,
@@ -49,6 +49,13 @@
     .excalidraw select {
       --ui-font: "Google Sans Flex", -apple-system, BlinkMacSystemFont, sans-serif !important;
       font-family: "Google Sans Flex", -apple-system, BlinkMacSystemFont, sans-serif !important;
+    }
+
+    /* Hide any welcome decor / watermark */
+    .excalidraw .welcome-screen-decor,
+    .excalidraw .welcome-screen-center,
+    .excalidraw [class*="watermark"] {
+      display: none !important;
     }
 
     /* Home Screen Layout */
@@ -261,7 +268,7 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.94);
       backdrop-filter: blur(10px);
       border: 1px solid var(--border);
       border-radius: 999px;
@@ -293,7 +300,7 @@
       font-size: 13px;
       font-weight: 600;
       color: var(--text);
-      width: 160px;
+      width: 150px;
       outline: none;
       padding: 2px 4px;
       border-radius: 6px;
@@ -301,6 +308,19 @@
 
     .td-title-input:focus {
       background: #f3f4f6;
+    }
+
+    .td-font-select {
+      border: 1px solid var(--border);
+      background: #f9fafb;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      outline: none;
     }
 
     .td-save-status {
@@ -329,21 +349,65 @@
   <script type="module">
     import React, { useState, useEffect, useRef, useCallback } from "react";
     import { createRoot } from "react-dom/client";
-    import { Excalidraw, WelcomeScreen, exportToSvg } from "@excalidraw/excalidraw";
+    import { Excalidraw, exportToSvg } from "@excalidraw/excalidraw";
 
     window.EXCALIDRAW_ASSET_PATH = "https://esm.sh/@excalidraw/excalidraw@0.18.0/dist/prod/";
 
-    // Remap Excalidraw's built-in Excalifont to Google Sans Flex once loaded
-    document.fonts.ready.then(() => {
-      for (const font of document.fonts) {
-        if (font.family.includes("Google Sans Flex")) {
-          // Alias Google Sans Flex under Excalifont for canvas rendering
-          const clone = new FontFace("Excalifont", `local("Google Sans Flex")`);
-          clone.load().then((loaded) => document.fonts.add(loaded)).catch(() => {});
-          break;
+    // ==========================================
+    // Font Manager: Keep ALL built-in fonts intact,
+    // and register Google Sans Flex as default (ID 100)
+    // ==========================================
+    const GOOGLE_SANS_ID = 100;
+    const FONT_OPTIONS = [
+      { id: GOOGLE_SANS_ID, label: "Google Sans Flex" },
+      { id: 5, label: "Excalifont" },
+      { id: 1, label: "Virgil" },
+      { id: 2, label: "Helvetica" },
+      { id: 3, label: "Cascadia" },
+    ];
+
+    let googleSansReadyPromise = null;
+    function ensureGoogleSansLoaded() {
+      if (googleSansReadyPromise) return googleSansReadyPromise;
+      googleSansReadyPromise = (async () => {
+        try {
+          const cssText = await fetch(
+            "https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,400..700&display=swap"
+          ).then((r) => r.text());
+          const match = cssText.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2)\)/);
+          if (!match) return;
+
+          const face = new FontFace("Google Sans Flex", `url(${match[1]}) format("woff2")`, {
+            weight: "100 1000",
+            style: "normal",
+          });
+          const loaded = await face.load();
+          document.fonts.add(loaded);
+        } catch (e) {
+          console.warn("Google Sans Flex FontFace load fallback:", e);
         }
-      }
-    });
+      })();
+      return googleSansReadyPromise;
+    }
+
+    ensureGoogleSansLoaded();
+
+    // Patch CanvasRenderingContext2D.font so fontFamily ID 100 renders in Google Sans Flex
+    // while Excalifont (5), Virgil (1), Helvetica (2), and Cascadia (3) remain untouched!
+    const fontDescriptor = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "font");
+    if (fontDescriptor && fontDescriptor.set) {
+      Object.defineProperty(CanvasRenderingContext2D.prototype, "font", {
+        get() {
+          return fontDescriptor.get.call(this);
+        },
+        set(val) {
+          if (typeof val === "string" && val.includes("__GSansFlex__")) {
+            val = val.replace("__GSansFlex__", '"Google Sans Flex"');
+          }
+          return fontDescriptor.set.call(this, val);
+        },
+      });
+    }
 
     // ==========================================
     // IndexedDB Helper (Unlimited Canvases)
@@ -371,8 +435,7 @@
       const db = await openDB();
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, "readonly");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.getAll();
+        const req = tx.objectStore(STORE_NAME).getAll();
         req.onsuccess = () => {
           const list = req.result || [];
           list.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -419,6 +482,7 @@
       const [loading, setLoading] = useState(true);
       const [activeCanvas, setActiveCanvas] = useState(null);
       const [saveStatus, setSaveStatus] = useState("Saved");
+      const [selectedFont, setSelectedFont] = useState(GOOGLE_SANS_ID);
 
       const excalidrawAPIRef = useRef(null);
       const saveTimerRef = useRef(null);
@@ -438,7 +502,28 @@
         refreshList();
       }, [refreshList]);
 
-      // Create a brand new canvas
+      // Apply font selection to active Excalidraw scene & selected text elements
+      const applyFontFamily = useCallback((fontId) => {
+        setSelectedFont(fontId);
+        const api = excalidrawAPIRef.current;
+        if (!api) return;
+
+        const appState = api.getAppState();
+        const selectedIds = appState.selectedElementIds || {};
+        const updatedElements = api.getSceneElements().map((el) => {
+          if (el.type === "text" && selectedIds[el.id]) {
+            return { ...el, fontFamily: fontId, version: el.version + 1 };
+          }
+          return el;
+        });
+
+        api.updateScene({
+          elements: updatedElements,
+          appState: { currentItemFontFamily: fontId },
+        });
+      }, []);
+
+      // Create a brand new canvas (defaults to Google Sans Flex)
       const handleCreateNew = async () => {
         const now = Date.now();
         const newDoc = {
@@ -448,13 +533,14 @@
           updatedAt: now,
           elements: [],
           appState: {
-            currentItemFontFamily: 5,
+            currentItemFontFamily: GOOGLE_SANS_ID,
             viewBackgroundColor: "#ffffff",
           },
           files: {},
           thumbnailSvg: "",
         };
         await saveCanvas(newDoc);
+        setSelectedFont(GOOGLE_SANS_ID);
         setSaveStatus("Saved");
         setActiveCanvas(newDoc);
       };
@@ -491,7 +577,7 @@
           elements: elements || [],
           appState: {
             viewBackgroundColor: appState?.viewBackgroundColor || "#ffffff",
-            currentItemFontFamily: appState?.currentItemFontFamily ?? 5,
+            currentItemFontFamily: appState?.currentItemFontFamily ?? GOOGLE_SANS_ID,
             gridSize: appState?.gridSize ?? null,
           },
           files: files || {},
@@ -507,16 +593,19 @@
       // Debounced auto-save on canvas change
       const handleCanvasChange = useCallback(
         (elements, appState, files) => {
+          if (appState?.currentItemFontFamily && appState.currentItemFontFamily !== selectedFont) {
+            setSelectedFont(appState.currentItemFontFamily);
+          }
           setSaveStatus("Saving...");
           if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
           saveTimerRef.current = setTimeout(() => {
             persistCurrentCanvas(elements, appState, files, false);
           }, 600);
         },
-        [persistCurrentCanvas]
+        [persistCurrentCanvas, selectedFont]
       );
 
-      // Go back to Home screen (generates fresh thumbnail first)
+      // Go back to Home screen
       const handleGoHome = async () => {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
         const api = excalidrawAPIRef.current;
@@ -532,7 +621,6 @@
         await refreshList();
       };
 
-      // Rename from Home card
       const handleRenameCard = async (e, item) => {
         e.stopPropagation();
         const nextName = prompt("Rename canvas:", item.name);
@@ -541,7 +629,6 @@
         await refreshList();
       };
 
-      // Delete from Home card
       const handleDeleteCard = async (e, item) => {
         e.stopPropagation();
         if (!confirm(`Delete "${item.name}"?`)) return;
@@ -549,7 +636,6 @@
         await refreshList();
       };
 
-      // Rename from inside Editor floating pill
       const handleEditorTitleChange = async (e) => {
         const nextName = e.target.value;
         const updated = { ...activeCanvasRef.current, name: nextName, updatedAt: Date.now() };
@@ -568,7 +654,6 @@
           React.createElement(
             "div",
             { className: "td-container" },
-            // Header
             React.createElement(
               "header",
               { className: "td-header" },
@@ -594,7 +679,6 @@
               )
             ),
 
-            // Body: Loading / Empty / Grid
             loading
               ? React.createElement("p", null, "Loading your canvases...")
               : canvases.length === 0
@@ -624,10 +708,10 @@
                         className: "td-card",
                         onClick: () => {
                           setSaveStatus("Saved");
+                          setSelectedFont(item.appState?.currentItemFontFamily ?? GOOGLE_SANS_ID);
                           setActiveCanvas(item);
                         },
                       },
-                      // Thumbnail preview
                       item.thumbnailSvg
                         ? React.createElement("div", {
                             className: "td-thumb",
@@ -642,7 +726,6 @@
                               "Blank canvas"
                             )
                           ),
-                      // Card footer
                       React.createElement(
                         "div",
                         { className: "td-card-body" },
@@ -687,12 +770,12 @@
       }
 
       // ==========================================
-      // VIEW 2: Excalidraw Canvas Editor
+      // VIEW 2: Excalidraw Canvas Editor (No Watermark!)
       // ==========================================
       return React.createElement(
         "div",
         { className: "td-editor-shell" },
-        // Floating Home / Title / Auto-Save Pill
+        // Floating Home / Title / Font Switcher / Auto-Save Pill
         React.createElement(
           "div",
           { className: "td-floating-bar" },
@@ -707,43 +790,40 @@
             onChange: handleEditorTitleChange,
             "aria-label": "Canvas name",
           }),
+          React.createElement(
+            "select",
+            {
+              className: "td-font-select",
+              value: selectedFont,
+              onChange: (e) => applyFontFamily(Number(e.target.value)),
+              title: "Choose text font",
+            },
+            FONT_OPTIONS.map((opt) =>
+              React.createElement("option", { key: opt.id, value: opt.id }, opt.label)
+            )
+          ),
           React.createElement("span", { className: "td-save-status" }, saveStatus)
         ),
 
-        React.createElement(
-          Excalidraw,
-          {
-            key: activeCanvas.id,
-            excalidrawAPI: (api) => {
-              excalidrawAPIRef.current = api;
-            },
-            name: activeCanvas.name,
-            initialData: {
-              elements: activeCanvas.elements || [],
-              appState: {
-                currentItemFontFamily: 5,
-                ...(activeCanvas.appState || {}),
-                name: activeCanvas.name,
-              },
-              files: activeCanvas.files || {},
-            },
-            onChange: handleCanvasChange,
+        // Rendered without <WelcomeScreen> so there is zero watermark on the board
+        React.createElement(Excalidraw, {
+          key: activeCanvas.id,
+          excalidrawAPI: (api) => {
+            excalidrawAPIRef.current = api;
+            ensureGoogleSansLoaded().then(() => api?.refresh?.());
           },
-          React.createElement(
-            WelcomeScreen,
-            null,
-            React.createElement(
-              WelcomeScreen.Center,
-              null,
-              React.createElement(
-                WelcomeScreen.Center.Heading,
-                null,
-                activeCanvas.name || "ThirdyDrawwable"
-              ),
-              React.createElement(WelcomeScreen.Center.Menu, null)
-            )
-          )
-        )
+          name: activeCanvas.name,
+          initialData: {
+            elements: activeCanvas.elements || [],
+            appState: {
+              currentItemFontFamily: GOOGLE_SANS_ID,
+              ...(activeCanvas.appState || {}),
+              name: activeCanvas.name,
+            },
+            files: activeCanvas.files || {},
+          },
+          onChange: handleCanvasChange,
+        })
       );
     }
 
