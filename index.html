@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ThirdyDrawwable</title>
 
-  <!-- 1. Excalidraw CSS via jsDelivr -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@excalidraw/excalidraw@0.17.6/dist/excalidraw.min.css" />
+  <!-- 1. Excalidraw CSS -->
+  <link rel="stylesheet" href="https://esm.sh/@excalidraw/excalidraw@0.18.0/dist/prod/index.css" />
 
   <!-- 2. Google Sans Font -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -38,23 +38,29 @@
       font-family: "Google Sans", sans-serif;
     }
   </style>
+
+  <!-- 4. Import Map covering react, jsx-runtime, react-dom, and react-dom/client -->
+  <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.3.1",
+        "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime",
+        "react-dom": "https://esm.sh/react-dom@18.3.1",
+        "react-dom/client": "https://esm.sh/react-dom@18.3.1/client",
+        "@excalidraw/excalidraw": "https://esm.sh/@excalidraw/excalidraw@0.18.0?external=react,react-dom"
+      }
+    }
+  </script>
 </head>
 <body>
   <div id="root"></div>
 
-  <!-- 4. Set asset path BEFORE loading Excalidraw -->
-  <script>
-    window.EXCALIDRAW_ASSET_PATH = "https://cdn.jsdelivr.net/npm/@excalidraw/excalidraw@0.17.6/dist/";
-  </script>
-
   <script type="module">
-    import React from "https://cdn.jsdelivr.net/npm/react@18.3.1/+esm";
-    import { createRoot } from "https://cdn.jsdelivr.net/npm/react-dom@18.3.1/client/+esm";
-    import * as ExcalidrawLib from "https://cdn.jsdelivr.net/npm/@excalidraw/excalidraw@0.17.6/+esm";
+    import React from "react";
+    import { createRoot } from "react-dom/client";
+    import { Excalidraw, WelcomeScreen } from "@excalidraw/excalidraw";
 
-    // Handle both named and default exports cleanly
-    const Excalidraw = ExcalidrawLib.Excalidraw || ExcalidrawLib.default?.Excalidraw;
-    const WelcomeScreen = ExcalidrawLib.WelcomeScreen || ExcalidrawLib.default?.WelcomeScreen;
+    window.EXCALIDRAW_ASSET_PATH = "https://esm.sh/@excalidraw/excalidraw@0.18.0/dist/prod/";
 
     function App() {
       return React.createElement(
